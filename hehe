@@ -1,0 +1,238 @@
+--// BON HUB BETA - HACKER STYLE | LONG RANGE 5000
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Camera = workspace.CurrentCamera
+local LocalPlayer = Players.LocalPlayer
+
+-- ===== SETTINGS =====
+local LOCK_RANGE = 5000      -- 🔥 LOCK XA 5000
+local LERP_SPEED = 0.12
+local POV_RADIUS = 130
+local FIXED_FOV = 90
+
+local POV_COLOR_NO_TARGET = Color3.fromRGB(0,0,0)
+local POV_COLOR_HAS_TARGET = Color3.fromRGB(0,255,0)
+
+-- ===== STATES =====
+local HubEnabled = true
+local HubVisible = true
+local LockEnabled = false
+local HighlightEnabled = false
+local WallCheckEnabled = true
+local LockedTarget = nil
+
+-- ===== GUI =====
+local gui = Instance.new("ScreenGui", LocalPlayer.PlayerGui)
+gui.Name = "BON_HUB_BETA"
+gui.ResetOnSpawn = false
+
+-- ===== TOGGLE HUB =====
+local toggleBtn = Instance.new("TextButton", gui)
+toggleBtn.Size = UDim2.new(0,60,0,60)
+toggleBtn.Position = UDim2.new(0.02,0,0.45,0)
+toggleBtn.Text = "BON"
+toggleBtn.Font = Enum.Font.GothamBlack
+toggleBtn.TextScaled = true
+toggleBtn.TextColor3 = Color3.fromRGB(0,255,0)
+toggleBtn.BackgroundColor3 = Color3.fromRGB(0,0,0)
+toggleBtn.BorderSizePixel = 0
+toggleBtn.Active = true
+toggleBtn.Draggable = true
+Instance.new("UICorner", toggleBtn).CornerRadius = UDim.new(1,0)
+
+-- ===== HUB =====
+local main = Instance.new("Frame", gui)
+main.Size = UDim2.new(0,260,0,300)
+main.Position = UDim2.new(0.05,0,0.55,0)
+main.BackgroundColor3 = Color3.fromRGB(15,15,15)
+main.BorderSizePixel = 0
+main.Active = true
+main.Draggable = true
+Instance.new("UICorner", main).CornerRadius = UDim.new(0,16)
+Instance.new("UIStroke", main).Color = Color3.fromRGB(0,255,255)
+
+local title = Instance.new("TextLabel", main)
+title.Size = UDim2.new(1,0,0,40)
+title.BackgroundTransparency = 1
+title.Text = "BON HUB BETA"
+title.TextColor3 = Color3.fromRGB(0,255,255)
+title.Font = Enum.Font.GothamBlack
+title.TextScaled = true
+
+local function makeBtn(text,y)
+    local b = Instance.new("TextButton", main)
+    b.Size = UDim2.new(0.85,0,0,38)
+    b.Position = UDim2.new(0.075,0,0,y)
+    b.BackgroundColor3 = Color3.fromRGB(25,25,25)
+    b.Text = text
+    b.Font = Enum.Font.GothamBold
+    b.TextScaled = true
+    b.BorderSizePixel = 0
+    b.TextColor3 = Color3.fromRGB(255,0,0)
+    Instance.new("UICorner", b).CornerRadius = UDim.new(0,12)
+    return b
+end
+
+local lockBtn = makeBtn("LOCK : OFF", 50)
+local espBtn  = makeBtn("HIGHLIGHT : OFF", 95)
+local wallBtn = makeBtn("WALL CHECK : ON", 140)
+local offBtn  = makeBtn("DISABLE HUB", 185)
+offBtn.BackgroundColor3 = Color3.fromRGB(120,20,20)
+offBtn.TextColor3 = Color3.fromRGB(255,255,255)
+
+-- ===== POV =====
+local pov = Instance.new("Frame", gui)
+pov.Size = UDim2.new(0,POV_RADIUS*2,0,POV_RADIUS*2)
+pov.Position = UDim2.new(0.5,-POV_RADIUS,0.5,-POV_RADIUS)
+pov.BackgroundTransparency = 1
+pov.Visible = false
+Instance.new("UICorner", pov).CornerRadius = UDim.new(1,0)
+
+local povStroke = Instance.new("UIStroke", pov)
+povStroke.Thickness = 2
+povStroke.Color = POV_COLOR_NO_TARGET
+
+-- ===== FUNCTIONS =====
+local function inPOV(pos)
+    local sp,on = Camera:WorldToViewportPoint(pos)
+    if not on then return false end
+    local c = Vector2.new(Camera.ViewportSize.X/2, Camera.ViewportSize.Y/2)
+    return (Vector2.new(sp.X,sp.Y) - c).Magnitude <= POV_RADIUS
+end
+
+local function wallClear(hrp)
+    if not WallCheckEnabled then return true end
+    local origin = Camera.CFrame.Position
+    local dir = hrp.Position - origin
+    local params = RaycastParams.new()
+    params.FilterDescendantsInstances = {LocalPlayer.Character}
+    params.FilterType = Enum.RaycastFilterType.Blacklist
+    local r = workspace:Raycast(origin, dir, params)
+    return r and r.Instance:IsDescendantOf(hrp.Parent)
+end
+
+local function findTarget()
+    local best, dist = nil, LOCK_RANGE
+    for _,p in pairs(Players:GetPlayers()) do
+        if p ~= LocalPlayer and p.Character
+        and p.Character:FindFirstChild("HumanoidRootPart")
+        and p.Character:FindFirstChild("Humanoid")
+        and p.Character.Humanoid.Health > 0 then
+            local hrp = p.Character.HumanoidRootPart
+            local d = (hrp.Position - Camera.CFrame.Position).Magnitude
+            if d < dist and inPOV(hrp.Position) and wallClear(hrp) then
+                dist = d
+                best = p
+            end
+        end
+    end
+    return best
+end
+
+-- ===== HIGHLIGHT CLEAN =====
+local function clearHL(plr)
+    if not plr.Character then return end
+    for _,v in pairs(plr.Character:GetChildren()) do
+        if v:IsA("Highlight") and v.Name == "BON_HL" then
+            v:Destroy()
+        end
+    end
+end
+
+local function setHL(plr,on)
+    clearHL(plr)
+    if on and plr.Character then
+        local h = Instance.new("Highlight")
+        h.Name = "BON_HL"
+        h.FillColor = Color3.fromRGB(255,0,0)
+        h.OutlineColor = Color3.fromRGB(255,255,255)
+        h.FillTransparency = 0.5
+        h.Parent = plr.Character
+    end
+end
+
+-- ===== BUTTONS =====
+lockBtn.MouseButton1Click:Connect(function()
+    LockEnabled = not LockEnabled
+    if LockEnabled then
+        Camera.FieldOfView = FIXED_FOV
+        pov.Visible = true
+        lockBtn.Text = "LOCK : ON"
+        lockBtn.TextColor3 = Color3.fromRGB(0,255,0)
+        LockedTarget = findTarget()
+    else
+        LockedTarget = nil
+        pov.Visible = false
+        povStroke.Color = POV_COLOR_NO_TARGET
+        lockBtn.Text = "LOCK : OFF"
+        lockBtn.TextColor3 = Color3.fromRGB(255,0,0)
+    end
+end)
+
+espBtn.MouseButton1Click:Connect(function()
+    HighlightEnabled = not HighlightEnabled
+    espBtn.Text = HighlightEnabled and "HIGHLIGHT : ON" or "HIGHLIGHT : OFF"
+    espBtn.TextColor3 = HighlightEnabled and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,0,0)
+    for _,p in pairs(Players:GetPlayers()) do
+        if p ~= LocalPlayer then
+            setHL(p, HighlightEnabled)
+        end
+    end
+end)
+
+wallBtn.MouseButton1Click:Connect(function()
+    WallCheckEnabled = not WallCheckEnabled
+    wallBtn.Text = WallCheckEnabled and "WALL CHECK : ON" or "WALL CHECK : OFF"
+    wallBtn.TextColor3 = WallCheckEnabled and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,0,0)
+end)
+
+offBtn.MouseButton1Click:Connect(function()
+    HubEnabled = false
+    LockEnabled = false
+    HighlightEnabled = false
+    LockedTarget = nil
+    pov.Visible = false
+    povStroke.Color = POV_COLOR_NO_TARGET
+    for _,p in pairs(Players:GetPlayers()) do
+        if p ~= LocalPlayer then
+            clearHL(p)
+        end
+    end
+    gui.Enabled = false
+end)
+
+toggleBtn.MouseButton1Click:Connect(function()
+    HubVisible = not HubVisible
+    main.Visible = HubVisible
+end)
+
+-- ===== LOOP =====
+RunService.RenderStepped:Connect(function()
+    if not HubEnabled or not LockEnabled then
+        povStroke.Color = POV_COLOR_NO_TARGET
+        return
+    end
+
+    if not LockedTarget then
+        LockedTarget = findTarget()
+        povStroke.Color = LockedTarget and POV_COLOR_HAS_TARGET or POV_COLOR_NO_TARGET
+        return
+    end
+
+    local c = LockedTarget.Character
+    local hrp = c and c:FindFirstChild("HumanoidRootPart")
+    local hum = c and c:FindFirstChild("Humanoid")
+
+    if not hrp or not hum or hum.Health <= 0
+    or not inPOV(hrp.Position) or not wallClear(hrp) then
+        LockedTarget = nil
+        povStroke.Color = POV_COLOR_NO_TARGET
+        return
+    end
+
+    povStroke.Color = POV_COLOR_HAS_TARGET
+    Camera.CFrame = Camera.CFrame:Lerp(
+        CFrame.new(Camera.CFrame.Position, hrp.Position),
+        LERP_SPEED
+    )
+end)
